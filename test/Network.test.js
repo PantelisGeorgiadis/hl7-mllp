@@ -1,7 +1,9 @@
 const { Hl7Message, Tag } = require('./../src/Hl7');
 const { Hl7MessageHandler, Server } = require('./../src/Server');
 const Client = require('./../src/Client');
+const Network = require('./../src/Network');
 const log = require('./../src/log');
+const { EventEmitter } = require('events');
 const net = require('net');
 
 const chai = require('chai');
@@ -264,6 +266,53 @@ describe('Network', () => {
         silentServer.close(() => done());
       });
       client.send('127.0.0.1', 2107, { connectTimeout: 100 });
+    });
+  });
+
+  describe('MLLP frames', () => {
+    const frame = (id, name) =>
+      `\x0bMSH|^~\\&|APP|FAC|||200001010000||ADT|${id}|D|2.2|\rPID|||||${name}|\x1c\r`;
+
+    function receive(chunks) {
+      const socket = new EventEmitter();
+      socket.setTimeout = () => {};
+      const messages = [];
+      const network = new Network(socket);
+      network.on('message', (message) => {
+        messages.push([message.getMessageControlId(), message.get(new Tag('PID.5'))]);
+      });
+      chunks.forEach((chunk) => socket.emit('data', chunk));
+
+      return messages;
+    }
+
+    it('should receive all messages of a single chunk', () => {
+      const messages = receive([Buffer.from(frame(1, 'DOE') + frame(2, 'ROE'))]);
+      expect(messages).to.deep.equal([
+        ['1', 'DOE'],
+        ['2', 'ROE'],
+      ]);
+    });
+
+    it('should receive a message that starts in the chunk of the previous message', () => {
+      const data = Buffer.from(frame(1, 'DOE') + frame(2, 'ROE'));
+      const split = frame(1, 'DOE').length + 10;
+      const messages = receive([data.subarray(0, split), data.subarray(split)]);
+      expect(messages).to.deep.equal([
+        ['1', 'DOE'],
+        ['2', 'ROE'],
+      ]);
+    });
+
+    it('should receive a message with other data before it', () => {
+      expect(receive([Buffer.from('\r\n' + frame(1, 'DOE'))])).to.deep.equal([['1', 'DOE']]);
+    });
+
+    it('should receive a character that is split between two chunks', () => {
+      const data = Buffer.from(frame(1, 'MÜLLER'));
+      const split = data.indexOf(Buffer.from('Ü')) + 1;
+      const messages = receive([data.subarray(0, split), data.subarray(split)]);
+      expect(messages).to.deep.equal([['1', 'MÜLLER']]);
     });
   });
 });
