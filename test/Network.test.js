@@ -198,22 +198,49 @@ describe('Network', () => {
     });
 
     it('emits networkError when the handshake times out', async () => {
+      const sockets = [];
+      const originalConnect = net.connect;
+      // A socket that never connects. A real blackhole address stays in the
+      // event loop on the CI runners and the build does not finish.
+      net.connect = () => {
+        const socket = new EventEmitter();
+        socket.destroyed = false;
+        socket.writable = true;
+        socket.writableEnded = false;
+        socket.setTimeout = () => {};
+        socket.write = () => {};
+        socket.destroy = () => {
+          if (socket.destroyed) {
+            return socket;
+          }
+          socket.destroyed = true;
+          socket.emit('close');
+          return socket;
+        };
+        socket.end = () => socket.destroy();
+        sockets.push(socket);
+        return socket;
+      };
+
       const client = new Client();
       client.addMessage(adt('7'));
 
-      const error = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('connect timeout did not fire')), 1000);
-        client.on('networkError', (err) => {
-          if (err.message.includes('timed out after')) {
-            clearTimeout(timer);
-            resolve(err);
-          }
+      try {
+        const error = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('connect timeout did not fire')), 1000);
+          client.on('networkError', (err) => {
+            if (err.message.includes('timed out after')) {
+              clearTimeout(timer);
+              resolve(err);
+            }
+          });
+          client.send('127.0.0.1', 9, { connectTimeout: 50 });
         });
-        // TEST-NET-1 drops SYNs, so the handshake never completes.
-        client.send('192.0.2.1', 9, { connectTimeout: 100 });
-      });
-
-      expect(error.message).to.include('timed out after 100 ms');
+        expect(error.message).to.include('timed out after 50 ms');
+      } finally {
+        net.connect = originalConnect;
+        sockets.forEach((socket) => socket.destroy());
+      }
     });
 
     it('emits networkError when an open connection is idle past the timeout', async () => {
