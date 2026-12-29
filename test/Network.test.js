@@ -186,8 +186,12 @@ describe('Network', () => {
       client.addMessage(adt('6'));
 
       try {
-        const error = await new Promise((resolve) => {
-          client.on('networkError', resolve);
+        const error = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('networkError was not emitted')), 1000);
+          client.on('networkError', (err) => {
+            clearTimeout(timer);
+            resolve(err);
+          });
           client.send('127.0.0.1', port);
         });
         expect(error).to.be.an('error');
@@ -377,6 +381,20 @@ describe('Network', () => {
       expect(writes).to.equal(2);
       expect(acknowledged).to.deep.equal([]);
       expect(network.pending.map((message) => message.getMessageControlId())).to.deep.equal(['B']);
+    });
+
+    it('emits networkError when the socket closes with a message still pending', () => {
+      const socket = fakeSocket(() => {});
+      const network = new Network(socket);
+      const errors = [];
+      network.on('networkError', (err) => errors.push(err));
+
+      network.sendMessages(outbound('A'));
+      socket.emit('close');
+
+      expect(errors).to.have.length(1);
+      expect(errors[0].message).to.include('before the message was acknowledged');
+      expect(network.pending).to.have.length(0);
     });
 
     it('does not write another message when the error closes the socket', () => {

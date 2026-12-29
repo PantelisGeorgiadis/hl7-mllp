@@ -47,6 +47,9 @@ class Network extends AsyncEventEmitter2 {
     this.connected = false;
     this.logId = socket.remoteAddress || '';
     this.statistics = new Statistics();
+    // Set when error or timeout already reported the failure. A later close
+    // must not emit a second networkError for the same drop.
+    this._failureReported = false;
 
     this.socket.setTimeout(this.connectTimeout);
     this.socket.on('connect', () => {
@@ -63,20 +66,33 @@ class Network extends AsyncEventEmitter2 {
     });
     this.socket.on('error', (err) => {
       this.connected = false;
+      this._failureReported = true;
       const error = `${this.logId} -> Connection error: ${err.message}`;
       log.error(error);
       this.emit('networkError', new Error(error));
     });
     this.socket.on('timeout', () => {
       this.connected = false;
+      this._failureReported = true;
       const error = `${this.logId} -> Connection timeout`;
       log.error(error);
       this.emit('networkError', new Error(error));
     });
     this.socket.on('close', () => {
       this.connected = false;
+      // Linux can finish a destroyed peer as a clean close, with no error
+      // event. Messages still waiting for an acknowledgement were not delivered.
+      const outstanding = this.pending.length > 0 || this.messages.length > 0;
+      this.pending.forEach((message) => message.removeAllListeners('done'));
+      this.messages.forEach((message) => message.removeAllListeners('done'));
       this.pending = [];
+      this.messages = [];
       log.info(`${this.logId} -> Connection closed`);
+      if (outstanding && !this._failureReported) {
+        const error = `${this.logId} -> Connection closed before the message was acknowledged`;
+        log.error(error);
+        this.emit('networkError', new Error(error));
+      }
       this.emit('close');
     });
   }
