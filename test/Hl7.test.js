@@ -81,6 +81,22 @@ describe('Hl7', () => {
     expect(hl7.countSegments('MSH')).to.be.eq(1);
   });
 
+  it('should use the delimiters of the parsed message', () => {
+    const hl7 = Hl7.parse('MSH#*~\\$#APP#FAC\rPID#1##12*x$y');
+    expect(hl7.get(new Tag('MSH.3'))).to.be.eq('APP');
+    expect(hl7.get(new Tag('PID.3.1'))).to.be.eq('12');
+    expect(hl7.get(new Tag('PID.3.2.2'))).to.be.eq('y');
+
+    hl7.set(new Tag('PID.5.2'), 'JOHN');
+    expect(hl7.toString()).to.be.eq('MSH#*~\\$#APP#FAC\rPID#1##12*x$y##*JOHN\r');
+  });
+
+  it('should not use the delimiters of a previously parsed message', () => {
+    Hl7.parse('MSH#*~\\$#APP#FAC');
+    const hl7 = Hl7.parse('PID|1||12^x');
+    expect(hl7.get(new Tag('PID.3.2'))).to.be.eq('x');
+  });
+
   it('should correctly get all segments and count segments without arguments', () => {
     const hl7 = Hl7.parse(
       'MSH|^~&|SENDINGAPP|SENDINGFACILITY|RECEIVINGAPP|RECEIVINGFACILITY|200001010000||ADT|1234567890|D|2.2|\r' +

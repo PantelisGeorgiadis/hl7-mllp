@@ -146,18 +146,19 @@ class Hl7 {
 
       const segmentId = line.substring(0, 3);
       if (Hl7.isHeaderSegment(segmentId)) {
-        this.fieldDelimiter = line[3];
-        this.componentDelimiter = line[4];
-        this.subComponentDelimiter = line[7];
+        message.fieldDelimiter = line[3];
+        const fields = line.substring(4).split(message.fieldDelimiter);
+        message.componentDelimiter = fields[0][0] || message.componentDelimiter;
+        message.subComponentDelimiter = fields[0][3] || message.subComponentDelimiter;
 
         const segment = [];
         segment.push(segmentId);
-        segment.push(this.fieldDelimiter);
-        segment.push(...line.substring(4).split(this.fieldDelimiter));
+        segment.push(message.fieldDelimiter);
+        segment.push(...fields);
 
         message.segments.push(segment);
       } else {
-        message.segments.push(line.split(this.fieldDelimiter));
+        message.segments.push(line.split(message.fieldDelimiter));
       }
     });
 
