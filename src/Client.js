@@ -10,7 +10,7 @@ const net = require('net');
 class Client extends AsyncEventEmitter2 {
   /**
    * Creates an instance of Client.
-   * @constructor
+   * @class
    */
   constructor() {
     super();
@@ -20,7 +20,7 @@ class Client extends AsyncEventEmitter2 {
 
   /**
    * Adds an HL7 message.
-   * @method
+   * @function
    * @param {Hl7Message} message - HL7 message object.
    * @throws {Error} If message is not an instance of the Hl7Message class.
    */
@@ -28,8 +28,8 @@ class Client extends AsyncEventEmitter2 {
     if (!(message instanceof Hl7Message)) {
       throw new Error(`${message.toString()} is not an instance of Hl7Message`);
     }
-    // Prevent duplicates
-    if (this.messages.includes(message)) {
+    // Prevent duplicates (by message control ID)
+    if (this.messages.some((m) => m.getMessageControlId() === message.getMessageControlId())) {
       return;
     }
     this.messages.push(message);
@@ -37,7 +37,7 @@ class Client extends AsyncEventEmitter2 {
 
   /**
    * Clears all HL7 messages.
-   * @method
+   * @function
    */
   clearMessages() {
     this.messages.length = 0;
@@ -45,10 +45,10 @@ class Client extends AsyncEventEmitter2 {
 
   /**
    * Sends messages to the remote host.
-   * @method
+   * @function
    * @param {string} host - Remote host.
    * @param {number} port - Remote port.
-   * @param {Object} [opts] - Network options.
+   * @param {object} [opts] - Network options.
    * @param {number} [opts.connectTimeout] - Connection timeout in milliseconds.
    * @param {boolean} [opts.logMessages] - Log messages.
    * @throws {Error} If there are no messages to send.
@@ -63,8 +63,24 @@ class Client extends AsyncEventEmitter2 {
 
     // Connect
     log.info(`Connecting to ${host}:${port}`);
-    const socket = net.connect({ host, port });
 
+    const socket = net.connect({ host, port });
+    const connectTimeout = opts.connectTimeout || 3 * 60 * 1000;
+    let connected = false;
+    const connectTimer = setTimeout(() => {
+      if (!connected) {
+        socket.destroy();
+        this.emit(
+          'networkError',
+          new Error(`Connection to ${host}:${port} timed out after ${connectTimeout} ms`)
+        );
+      }
+    }, connectTimeout);
+    socket.once('connect', () => {
+      connected = true;
+      clearTimeout(connectTimer);
+    });
+    socket.once('close', () => clearTimeout(connectTimer));
     const network = new Network(socket, opts);
     network.on('connect', () => {
       this.emit('connected');
@@ -85,7 +101,7 @@ class Client extends AsyncEventEmitter2 {
 
   /**
    * Gets network statistics.
-   * @method
+   * @function
    * @returns {Statistics} Network statistics.
    */
   getStatistics() {

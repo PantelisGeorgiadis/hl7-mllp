@@ -2,7 +2,7 @@
 class Statistics {
   /**
    * Creates an instance of Statistics.
-   * @constructor
+   * @class
    */
   constructor() {
     this.bytesReceived = 0;
@@ -11,7 +11,7 @@ class Statistics {
 
   /**
    * Gets the received bytes.
-   * @method
+   * @function
    * @returns {number} Received bytes.
    */
   getBytesReceived() {
@@ -20,7 +20,7 @@ class Statistics {
 
   /**
    * Gets the sent bytes.
-   * @method
+   * @function
    * @returns {number} Sent bytes.
    */
   getBytesSent() {
@@ -29,7 +29,7 @@ class Statistics {
 
   /**
    * Adds bytes to the received bytes.
-   * @method
+   * @function
    * @param {number} bytes - Bytes to add.
    */
   addBytesReceived(bytes) {
@@ -38,7 +38,7 @@ class Statistics {
 
   /**
    * Adds bytes to the sent bytes.
-   * @method
+   * @function
    * @param {number} bytes - Bytes to add.
    */
   addBytesSent(bytes) {
@@ -47,7 +47,7 @@ class Statistics {
 
   /**
    * Adds values from other statistics.
-   * @method
+   * @function
    * @param {Statistics} statistics - Statistics to add.
    */
   addFromOtherStatistics(statistics) {
@@ -57,7 +57,7 @@ class Statistics {
 
   /**
    * Resets received and sent bytes.
-   * @method
+   * @function
    */
   reset() {
     this.bytesReceived = 0;
@@ -66,8 +66,8 @@ class Statistics {
 
   /**
    * Gets the statistics description.
-   * @method
-   * @return {string} Statistics description.
+   * @function
+   * @returns {string} Statistics description.
    */
   toString() {
     return `Sent: ${this._formatBytes(this.getBytesSent())}, Received: ${this._formatBytes(
@@ -78,16 +78,18 @@ class Statistics {
   //#region Private Methods
   /**
    * Formats bytes to size in KB, MB, GB, TB, and PB.
-   * @method
+   * @param {number} bytes Number of bytes to format.
+   * @function
    * @private
    * @returns {string} Formatted size.
    */
   _formatBytes(bytes) {
-    if (bytes === undefined || bytes === 0) {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
       return '0 Bytes';
     }
+
     const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), sizes.length - 1);
 
     return `${parseFloat((bytes / Math.pow(1024, i)).toFixed(3))} ${sizes[i]}`;
   }

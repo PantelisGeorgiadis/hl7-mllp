@@ -10,9 +10,9 @@ const net = require('net');
 class Hl7MessageHandler extends Network {
   /**
    * Creates an instance of Hl7MessageHandler.
-   * @constructor
+   * @class
    * @param {Socket} socket - Network socket.
-   * @param {Object} [opts] - Network options.
+   * @param {object} [opts] - Network options.
    * @param {number} [opts.connectTimeout] - Connection timeout in milliseconds.
    * @param {boolean} [opts.logMessages] - Log messages.
    */
@@ -26,9 +26,9 @@ class Hl7MessageHandler extends Network {
 
   /**
    * Message received.
-   * @method
+   * @function
    * @param {Hl7Message} message - HL7 message object.
-   * @param {function(Hl7Message)} callback - Message acknowledge callback function.
+   * @param {function(Hl7Message): void} callback - Message acknowledge callback function.
    */
   onMessage(message, callback) {
     const error = 'onMessage method must be implemented';
@@ -42,7 +42,7 @@ class Hl7MessageHandler extends Network {
 class Server extends AsyncEventEmitter2 {
   /**
    * Creates an instance of Server.
-   * @constructor
+   * @class
    * @param {Hl7MessageHandler} handlerClass - The handling class to receive incoming HL7 messages.
    */
   constructor(handlerClass) {
@@ -55,9 +55,9 @@ class Server extends AsyncEventEmitter2 {
 
   /**
    * Listens for incoming connections.
-   * @method
+   * @function
    * @param {number} port - Remote port.
-   * @param {Object} [opts] - Network options.
+   * @param {object} [opts] - Network options.
    * @param {number} [opts.connectTimeout] - Connection timeout in milliseconds.
    * @param {boolean} [opts.logMessages] - Log messages.
    */
@@ -67,9 +67,18 @@ class Server extends AsyncEventEmitter2 {
     // Initialize network
     this.server = net.createServer((socket) => {
       log.info(`Client connecting from ${socket.remoteAddress}:${socket.remotePort}`);
-      const client = new this.handler.class(socket, opts);
+      let client;
+      try {
+        client = new this.handler.class(socket, opts);
+      } catch (err) {
+        log.error(`Error creating client: ${err.message}`);
+        socket.destroy();
+        this.emit('networkError', err);
+        return;
+      }
       client.connected = true;
       client.on('close', () => {
+        client.connected = false;
         this.statistics.addFromOtherStatistics(client.getStatistics());
         const idx = this.clients.indexOf(client);
         if (idx !== -1) {
@@ -85,19 +94,22 @@ class Server extends AsyncEventEmitter2 {
       this.clients = this.clients.filter((item) => item.connected);
     });
     this.server.on('listening', () => {
-      log.info(`MLLP server listening on port ${port}`);
+      const address = this.server.address();
+      const host = typeof address === 'object' && address !== null ? address.address : '';
+      const listeningPort = typeof address === 'object' && address !== null ? address.port : port;
+      log.info(`MLLP server listening on ${host}:${listeningPort}`);
     });
     this.server.on('error', (err) => {
       const error = `Server error: ${err.message}`;
       log.error(error);
       this.emit('networkError', err);
     });
-    this.server.listen(port);
+    this.server.listen({ port, host: opts.host, backlog: opts.backlog });
   }
 
   /**
    * Gets network statistics.
-   * @method
+   * @function
    * @returns {Statistics} Network statistics.
    */
   getStatistics() {
@@ -106,7 +118,7 @@ class Server extends AsyncEventEmitter2 {
 
   /**
    * Closes the server.
-   * @method
+   * @function
    */
   close() {
     if (this.server && this.server.listening) {

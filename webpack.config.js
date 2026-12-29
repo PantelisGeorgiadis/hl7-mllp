@@ -20,7 +20,7 @@ function getBanner() {
   return (
     `/*! ${pkg.name} - ${pkg.version} - ` +
     `${getCurrentDate()} ` +
-    `| (c) 2022-2026 ${pkg.author} | ${pkg.homepage} */`
+    `| (c) 2022-2027 ${pkg.author} | ${pkg.homepage} */`
   );
 }
 

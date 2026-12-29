@@ -60,6 +60,52 @@ describe('Hl7', () => {
     }).to.throw();
   });
 
+  it('should throw in case of constructing a Tag with invalid numbers', () => {
+    expect(() => {
+      new Tag('MSH.x');
+    }).to.throw(/field should be an integer >= 1/);
+
+    expect(() => {
+      new Tag('MSH[abc]');
+    }).to.throw(/segment number should be an integer >= 0/);
+
+    expect(() => {
+      new Tag('MSH[-1]');
+    }).to.throw(/segment number should be an integer >= 0/);
+
+    expect(() => {
+      new Tag('MSH[1].0');
+    }).to.throw(/field should be an integer >= 1/);
+
+    expect(() => {
+      new Tag('MSH.2junk');
+    }).to.throw(/field should be an integer >= 1/);
+
+    expect(() => {
+      new Tag('MSH[1abc]');
+    }).to.throw(/segment number should be an integer >= 0/);
+  });
+
+  it('should allow segment number 0 in a Tag', () => {
+    const tag = new Tag('MSA[0].1');
+    expect(tag.getSegmentNumber()).to.be.eq(0);
+    expect(tag.getField()).to.be.eq(1);
+  });
+
+  it('should throw in case of parsing a malformed MSH segment', () => {
+    expect(() => {
+      Hl7.parse('MSH');
+    }).to.throw(/missing field delimiter/);
+
+    expect(() => {
+      Hl7.parse('MSH|');
+    }).to.throw(/missing encoding characters/);
+
+    expect(() => {
+      Hl7.parse('MSH|^');
+    }).to.throw(/missing encoding characters/);
+  });
+
   it('should produce a correct Tag string for all toString() branches', () => {
     // segmentNumber > 1 branch
     const tag1 = new Tag('PID[2].1');
@@ -174,6 +220,24 @@ describe('Hl7', () => {
     expect(ack.get(new Tag('MSH.3'))).to.be.eq('MYAPP');
     expect(ack.get(new Tag('MSH.4'))).to.be.eq('MYFACILITY');
     expect(ack.get(new Tag('MSA.1'))).to.be.eq('AA');
+    expect(ack.get(new Tag('MSH.10'))).to.be.eq('1234567890');
+    expect(ack.get(new Tag('MSA.2'))).to.be.eq('1234567890');
+  });
+
+  it('echoes MSH-10 when the inbound message already has an MSA', () => {
+    const message = new Hl7Message(
+      'MSH|^~\\&|APP|FAC|REC|RFAC|20200101000000||ACK|ACKID|P|2.5\rMSA|AA|ORIGID'
+    );
+    const ack = Hl7Message.createAcknowledgeMessage(message);
+
+    expect(ack.get(new Tag('MSH.10'))).to.equal('ACKID');
+    expect(ack.get(new Tag('MSA.2'))).to.equal('ACKID');
+  });
+
+  it('keeps each header field delimiter for the segments that follow it', () => {
+    const hl7 = Hl7.parse('FHS|^~\\&|FILE\rPID|123\rMSH$^~\\&$APP\rOBX$456');
+
+    expect(hl7.toString()).to.equal('FHS|^~\\&|FILE\rPID|123\rMSH$^~\\&$APP\rOBX$456\r');
   });
 
   it('should produce an HL7 message string with a custom segment separator', () => {
@@ -198,6 +262,35 @@ describe('Hl7', () => {
     hl7.set(new Tag('MSH.2'), '^~\\&');
     expect(hl7.get(new Tag('MSH.1'))).to.be.eq('|');
     expect(hl7.get(new Tag('MSH.2'))).to.be.eq('^~\\&');
+  });
+
+  it('should pad missing subComponents when setting a subComponent beyond the existing count', () => {
+    const hl7 = Hl7.parse(
+      'MSH|^~&|SENDINGAPP|SENDINGFACILITY|RECEIVINGAPP|RECEIVINGFACILITY|200001010000||ADT|1234567890|D|2.2|'
+    );
+
+    // join() turns a hole into an empty string, so the wire value alone does not
+    // prove the missing sub-components were written. Padding reads the target
+    // index on every loop check; a bare method reference never does.
+    const tag = new Tag('MSH.3.1.3');
+    let reads = 0;
+    const readIndex = tag.getSubComponent.bind(tag);
+    tag.getSubComponent = () => {
+      reads += 1;
+      return readIndex();
+    };
+    hl7.set(tag, 'THIRD');
+    expect(reads).to.be.greaterThan(1);
+    expect(hl7.get(new Tag('MSH.3'))).to.equal('SENDINGAPP&&THIRD');
+    expect(hl7.get(new Tag('MSH.3.1.1'))).to.be.eq('SENDINGAPP');
+    expect(hl7.get(new Tag('MSH.3.1.2'))).to.be.eq('');
+    expect(hl7.get(new Tag('MSH.3.1.3'))).to.be.eq('THIRD');
+
+    // Setting an existing subComponent must not shift or duplicate values
+    hl7.set(new Tag('MSH.3.1.1'), 'FIRST');
+    expect(hl7.get(new Tag('MSH.3.1.1'))).to.be.eq('FIRST');
+    expect(hl7.get(new Tag('MSH.3.1.2'))).to.be.eq('');
+    expect(hl7.get(new Tag('MSH.3.1.3'))).to.be.eq('THIRD');
   });
 
   it('should return the default value when subComponent has no parent component or is out of bounds', () => {

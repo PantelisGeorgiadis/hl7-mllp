@@ -11,30 +11,27 @@ const { StringDecoder } = require('string_decoder');
  * @constant {string}
  */
 const Vt = String.fromCharCode(0x0b);
-Object.freeze(Vt);
 
 /**
  * Field separator character.
  * @constant {string}
  */
 const Fs = String.fromCharCode(0x1c);
-Object.freeze(Fs);
 
 /**
  * Carriage return character.
  * @constant {string}
  */
 const Cr = String.fromCharCode(0x0d);
-Object.freeze(Cr);
 //#endregion
 
 //#region Network
 class Network extends AsyncEventEmitter2 {
   /**
    * Creates an instance of Network.
-   * @constructor
+   * @class
    * @param {Socket} socket - Network socket.
-   * @param {Object} [opts] - Network options.
+   * @param {object} [opts] - Network options.
    * @param {number} [opts.connectTimeout] - Connection timeout in milliseconds.
    * @param {boolean} [opts.logMessages] - Log messages.
    */
@@ -78,6 +75,7 @@ class Network extends AsyncEventEmitter2 {
     });
     this.socket.on('close', () => {
       this.connected = false;
+      this.pending = [];
       log.info(`${this.logId} -> Connection closed`);
       this.emit('close');
     });
@@ -85,7 +83,7 @@ class Network extends AsyncEventEmitter2 {
 
   /**
    * Sends HL7 messages.
-   * @method
+   * @function
    * @param {Hl7Message|Array<Hl7Message>} messageOrMessages - HL7 message(s) to send.
    */
   sendMessages(messageOrMessages) {
@@ -96,7 +94,7 @@ class Network extends AsyncEventEmitter2 {
 
   /**
    * Gets network statistics.
-   * @method
+   * @function
    * @returns {Statistics} Network statistics.
    */
   getStatistics() {
@@ -106,7 +104,7 @@ class Network extends AsyncEventEmitter2 {
   //#region Private Methods
   /**
    * Sends messages over the network.
-   * @method
+   * @function
    * @private
    */
   _sendNextMessages() {
@@ -117,7 +115,7 @@ class Network extends AsyncEventEmitter2 {
         return;
       }
       this.pending.push(message);
-      message.on('done', () => {
+      message.once('done', () => {
         processNextMessage();
       });
       this._sendMessage(message);
@@ -127,7 +125,7 @@ class Network extends AsyncEventEmitter2 {
 
   /**
    * Sends HL7 message.
-   * @method
+   * @function
    * @private
    * @param {Hl7Message} message - HL7 message object.
    */
@@ -144,13 +142,36 @@ class Network extends AsyncEventEmitter2 {
       this.statistics.addBytesSent(data.length);
     } catch (err) {
       log.error(`${this.logId} -> Error sending HL7 message: ${err.message}`);
-      this.emit('networkError', err);
+      const idx = this.pending.indexOf(message);
+      if (idx !== -1) {
+        this.pending.splice(idx, 1);
+      }
+      // Listeners may close the socket. Continue only after they have run,
+      // and only while the socket can still take another write.
+      this.emit('networkError', err, () => {
+        if (this._socketCanSend()) {
+          message.raiseDoneEvent();
+        } else {
+          message.removeAllListeners('done');
+        }
+      });
     }
   }
 
   /**
+   * Checks whether the socket can accept another write.
+   * @function
+   * @private
+   * @returns {boolean} True when another message can be written.
+   */
+  _socketCanSend() {
+    const socket = this.socket;
+    return Boolean(socket && socket.writable && !socket.destroyed && !socket.writableEnded);
+  }
+
+  /**
    * Processes an HL7 message.
-   * @method
+   * @function
    * @private
    * @param {string} hl7 - HL7 message.
    */
@@ -168,6 +189,10 @@ class Network extends AsyncEventEmitter2 {
         (r) => r.getMessageControlId() === message.getMessageControlId()
       );
       if (messageToAcknowledge) {
+        const idx = this.pending.indexOf(messageToAcknowledge);
+        if (idx !== -1) {
+          this.pending.splice(idx, 1);
+        }
         messageToAcknowledge.raiseAcknowledgeEvent(message);
         messageToAcknowledge.raiseDoneEvent();
 
@@ -175,7 +200,9 @@ class Network extends AsyncEventEmitter2 {
       }
 
       this.emit('message', message, (acknowledgeMessage) => {
-        this._sendMessage(acknowledgeMessage);
+        if (acknowledgeMessage instanceof Hl7Message) {
+          this._sendMessage(acknowledgeMessage);
+        }
       });
     } catch (err) {
       log.error(`${this.logId} -> Error processing HL7 message: ${err.message}`);
@@ -190,7 +217,7 @@ class Network extends AsyncEventEmitter2 {
 class Hl7MessageProcessor extends AsyncEventEmitter2 {
   /**
    * Creates an instance of Hl7MessageProcessor.
-   * @constructor
+   * @class
    */
   constructor() {
     super();
@@ -201,7 +228,7 @@ class Hl7MessageProcessor extends AsyncEventEmitter2 {
 
   /**
    * Processes the received data until a full HL7 message is received.
-   * @method
+   * @function
    * @param {Buffer} data - The received data.
    */
   process(data) {

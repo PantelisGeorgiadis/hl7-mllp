@@ -4,7 +4,7 @@
 HL7 Minimum Lower Layer Protocol (MLLP) implementation for Node.js.
 
 ### Note
-**This effort is a work-in-progress and should not be used for production or clinical purposes.**
+**This effort is a work-in-progress.**
 
 ### Install
 
@@ -52,6 +52,7 @@ class Hl7MllpMessageHandler extends Hl7MessageHandler {
   }
 }
 
+const port = 2575;
 const server = new Server(Hl7MllpMessageHandler);
 server.on('networkError', (e) => {
   console.log('Network error: ', e);

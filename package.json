@@ -1,6 +1,6 @@
 {
   "name": "hl7-mllp",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "description": "HL7 Minimum Lower Layer Protocol (MLLP) implementation for Node.js",
   "main": "build/hl7-mllp.min.js",
   "module": "build/hl7-mllp.min.js",
@@ -50,6 +50,7 @@
     "chai": "^4.3.10",
     "docdash": "^2.0.2",
     "eslint": "^8.57.0",
+    "eslint-plugin-jsdoc": "47.0.2",
     "jsdoc": "^4.0.5",
     "mocha": "^11.7.5",
     "open-cli": "^7.2.0",

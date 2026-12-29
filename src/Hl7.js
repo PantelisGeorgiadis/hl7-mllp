@@ -5,7 +5,7 @@ const AsyncEventEmitter2 = require('async-event-emitter2');
 class Tag {
   /**
    * Creates an instance of Tag.
-   * @constructor
+   * @class
    * @param {string} tag - Tag that represents a path within an HL7 message.
    * @throws {Error} If the tag does not contain at least the segment information or
    * contains more than four parts.
@@ -19,9 +19,9 @@ class Tag {
     this.segment = this.tag.substring(0, 3).toUpperCase();
 
     this.segmentNumber = 1;
-    if (tag[3] === '[') {
+    if (this.tag[3] === '[') {
       const segmentNumberStr = this.tag.substring(4, this.tag.indexOf(']'));
-      this.segmentNumber = parseInt(segmentNumberStr);
+      this.segmentNumber = Tag.parseInt(segmentNumberStr, 'segment number', 0);
     }
 
     const parts = this.tag.split('.');
@@ -34,19 +34,42 @@ class Tag {
     this.subComponent = 0;
 
     if (parts.length >= 2) {
-      this.field = parseInt(parts[1]);
+      this.field = Tag.parseInt(parts[1], 'field');
     }
     if (parts.length >= 3) {
-      this.component = parseInt(parts[2]);
+      this.component = Tag.parseInt(parts[2], 'component');
     }
     if (parts.length === 4) {
-      this.subComponent = parseInt(parts[3]);
+      this.subComponent = Tag.parseInt(parts[3], 'sub-component');
     }
   }
 
   /**
+   * Parses a non-negative integer tag part.
+   * @function
+   * @private
+   * @param {string} value - Value to parse.
+   * @param {string} name - Part name used in the error message.
+   * @param {number} [min] - Minimum allowed value.
+   * @returns {number} Parsed integer.
+   * @throws {Error} If the value is not an integer greater than or equal to the minimum.
+   */
+  static parseInt(value, name, min = 1) {
+    if (!/^\d+$/.test(value)) {
+      throw new Error(`Tag ${name} should be an integer >= ${min} [${value}]`);
+    }
+
+    const parsed = Number(value);
+    if (parsed < min) {
+      throw new Error(`Tag ${name} should be an integer >= ${min} [${value}]`);
+    }
+
+    return parsed;
+  }
+
+  /**
    * Gets the segment.
-   * @method
+   * @function
    * @returns {string} Segment.
    */
   getSegment() {
@@ -55,7 +78,7 @@ class Tag {
 
   /**
    * Gets the segment number.
-   * @method
+   * @function
    * @returns {number} Segment number.
    */
   getSegmentNumber() {
@@ -64,7 +87,7 @@ class Tag {
 
   /**
    * Gets the field.
-   * @method
+   * @function
    * @returns {number} Field.
    */
   getField() {
@@ -73,7 +96,7 @@ class Tag {
 
   /**
    * Gets the component.
-   * @method
+   * @function
    * @returns {number} Component.
    */
   getComponent() {
@@ -82,7 +105,7 @@ class Tag {
 
   /**
    * Gets the sub-component.
-   * @method
+   * @function
    * @returns {number} Sub-component.
    */
   getSubComponent() {
@@ -91,7 +114,7 @@ class Tag {
 
   /**
    * Gets the tag description.
-   * @method
+   * @function
    * @returns {string} Tag description.
    */
   toString() {
@@ -118,7 +141,7 @@ class Tag {
 class Hl7 {
   /**
    * Creates an instance of Hl7.
-   * @constructor
+   * @class
    */
   constructor() {
     this.segments = [];
@@ -129,7 +152,7 @@ class Hl7 {
 
   /**
    * Parses an HL7 message string.
-   * @method
+   * @function
    * @static
    * @param {string} hl7 - HL7 message string.
    * @returns {Hl7} The parsed HL7 message object.
@@ -146,8 +169,14 @@ class Hl7 {
 
       const segmentId = line.substring(0, 3);
       if (Hl7.isHeaderSegment(segmentId)) {
+        if (line.length < 4 || !line[3]) {
+          throw new Error(`Malformed ${segmentId} segment: missing field delimiter`);
+        }
         message.fieldDelimiter = line[3];
         const fields = line.substring(4).split(message.fieldDelimiter);
+        if (!fields[0] || fields[0].length < 2) {
+          throw new Error(`Malformed ${segmentId} segment: missing encoding characters`);
+        }
         message.componentDelimiter = fields[0][0] || message.componentDelimiter;
         message.subComponentDelimiter = fields[0][3] || message.subComponentDelimiter;
 
@@ -167,7 +196,7 @@ class Hl7 {
 
   /**
    * Checks whether the segment ID is a header segment.
-   * @method
+   * @function
    * @static
    * @param {string} segmentId - Segment ID.
    * @returns {boolean} Flag indicating whether the segment ID is a header segment.
@@ -178,7 +207,7 @@ class Hl7 {
 
   /**
    * Gets a tag value.
-   * @method
+   * @function
    * @param {Tag} tag - Tag.
    * @param {string} defaultValue - Default value.
    * @returns {string} Value or default.
@@ -201,7 +230,7 @@ class Hl7 {
 
   /**
    * Sets a tag value.
-   * @method
+   * @function
    * @param {Tag} tag - Tag.
    * @param {string} value - Value.
    * @throws {Error} If the tag is invalid for set operation.
@@ -220,7 +249,7 @@ class Hl7 {
 
   /**
    * Gets segments.
-   * @method
+   * @function
    * @param {string} [segmentId] - Segment ID.
    * @returns {Array<Tag>} Segment tags.
    */
@@ -249,7 +278,7 @@ class Hl7 {
 
   /**
    * Counts segments.
-   * @method
+   * @function
    * @param {string} [segmentId] - Segment ID.
    * @returns {number} Segment count.
    */
@@ -270,14 +299,16 @@ class Hl7 {
 
   /**
    * Builds the HL7 message.
-   * @method
+   * @function
    * @param {string} [segmentSeparator] - Segment separator.
    * @returns {string} HL7 message.
    */
   toString(segmentSeparator) {
     segmentSeparator = segmentSeparator || '\r';
-    let fieldDelimiter = '|';
     const message = [];
+    // Keep the delimiter of the header that precedes each segment. Resetting
+    // from this.fieldDelimiter on every segment uses only the last header.
+    let fieldDelimiter = this.fieldDelimiter;
 
     this.segments.forEach((segment) => {
       const segmentId = segment[0];
@@ -299,7 +330,7 @@ class Hl7 {
   //#region Private Methods
   /**
    * Gets segment value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @returns {string} Segment.
@@ -320,7 +351,7 @@ class Hl7 {
 
   /**
    * Gets field value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @returns {string} Field.
@@ -338,7 +369,7 @@ class Hl7 {
 
   /**
    * Sets field value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @param {string} value - Value.
@@ -372,7 +403,7 @@ class Hl7 {
 
   /**
    * Gets component value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @returns {string} Component.
@@ -393,7 +424,7 @@ class Hl7 {
 
   /**
    * Sets component value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @param {string} value - Value.
@@ -415,7 +446,7 @@ class Hl7 {
 
   /**
    * Gets sub-component value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @returns {string} Sub-component.
@@ -436,7 +467,7 @@ class Hl7 {
 
   /**
    * Sets sub-component value.
-   * @method
+   * @function
    * @private
    * @param {Tag} tag - Tag.
    * @param {string} value - Value.
@@ -448,7 +479,7 @@ class Hl7 {
     }
 
     const subs = component.split(this.subComponentDelimiter);
-    while (subs.length < tag.getSubComponent) {
+    while (subs.length < tag.getSubComponent()) {
       subs.push('');
     }
     subs[tag.getSubComponent() - 1] = value;
@@ -463,7 +494,7 @@ class Hl7 {
 class Hl7Message extends AsyncEventEmitter2 {
   /**
    * Creates an instance of Hl7Message.
-   * @constructor
+   * @class
    * @param {Hl7|string} [hl7] - HL7 object or string.
    */
   constructor(hl7) {
@@ -482,7 +513,7 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Gets a tag value.
-   * @method
+   * @function
    * @param {Tag} tag - Tag.
    * @param {string} defaultValue - Default value.
    * @returns {string} Value or default.
@@ -493,7 +524,7 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Sets a tag value.
-   * @method
+   * @function
    * @param {Tag} tag - Tag.
    * @param {string} value - Value.
    */
@@ -503,8 +534,8 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Gets message control ID.
-   * @method
-   * @return {string} Message control ID.
+   * @function
+   * @returns {string} Message control ID.
    */
   getMessageControlId() {
     const msaCount = this.hl7.countSegments('MSA');
@@ -514,10 +545,10 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Creates an acknowledge message from a message.
-   * @method
+   * @function
    * @static
    * @param {Hl7Message} message - HL7 message object.
-   * @param {Object} [opts] - Acknowledge options.
+   * @param {object} [opts] - Acknowledge options.
    * @param {string} [opts.sendingApplication] - Sending application.
    * @param {string} [opts.sendingFacility] - Sending facility.
    * @param {string} [opts.error] - Application error.
@@ -533,6 +564,8 @@ class Hl7Message extends AsyncEventEmitter2 {
 
     const receivingApplication = message.get(new Tag('MSH[0].3'), '');
     const receivingFacility = message.get(new Tag('MSH[0].4'), '');
+    // MSA-2 must echo the message being acknowledged. getMessageControlId()
+    // returns MSA-2 when one is already present, which is the wrong source.
     const messageControlId = message.get(new Tag('MSH[0].10'), '');
     const versionId = message.get(new Tag('MSH[0].12'), '');
 
@@ -556,7 +589,7 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Raises message event.
-   * @method
+   * @function
    * @param {Hl7Message} message - HL7 message object.
    */
   raiseAcknowledgeEvent(message) {
@@ -565,7 +598,7 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Raises done event.
-   * @method
+   * @function
    */
   raiseDoneEvent() {
     this.emit('done');
@@ -573,7 +606,7 @@ class Hl7Message extends AsyncEventEmitter2 {
 
   /**
    * Gets the HL7 message.
-   * @method
+   * @function
    * @param {string} [segmentSeparator] - Segment separator.
    * @returns {string} HL7 message.
    */
