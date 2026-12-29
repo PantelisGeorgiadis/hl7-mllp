@@ -3,6 +3,7 @@ const Statistics = require('./Statistics');
 const log = require('./log');
 
 const AsyncEventEmitter2 = require('async-event-emitter2');
+const { StringDecoder } = require('string_decoder');
 
 //#region Constants
 /**
@@ -195,6 +196,7 @@ class Hl7MessageProcessor extends AsyncEventEmitter2 {
     super();
 
     this.hl7Message = '';
+    this.decoder = new StringDecoder('utf8');
   }
 
   /**
@@ -203,26 +205,32 @@ class Hl7MessageProcessor extends AsyncEventEmitter2 {
    * @param {Buffer} data - The received data.
    */
   process(data) {
-    // Accumulate received data
-    this.hl7Message += data.toString();
+    // Accumulate received data, a character can be split between two chunks
+    this.hl7Message += this.decoder.write(data);
 
-    // Find start of MLLP frame, a VT character
-    const startOfMllpEnvelope = this.hl7Message.indexOf(Vt);
-    if (startOfMllpEnvelope >= 0) {
+    // One chunk can contain more than one message
+    for (;;) {
+      // Find start of MLLP frame, a VT character
+      const startOfMllpEnvelope = this.hl7Message.indexOf(Vt);
+      if (startOfMllpEnvelope === -1) {
+        return;
+      }
+
       // Look for the end of the frame, a FS and CR character
-      const endOfMllpEnvelope = this.hl7Message.indexOf(Fs + Cr);
+      const endOfMllpEnvelope = this.hl7Message.indexOf(Fs + Cr, startOfMllpEnvelope);
+      if (endOfMllpEnvelope === -1) {
+        return;
+      }
 
       // End of block received
-      if (endOfMllpEnvelope >= startOfMllpEnvelope) {
-        const hl7Message = this.hl7Message.substring(
-          startOfMllpEnvelope + 1 /* Skip VT */,
-          endOfMllpEnvelope - startOfMllpEnvelope
-        );
+      const hl7Message = this.hl7Message.substring(
+        startOfMllpEnvelope + 1 /* Skip VT */,
+        endOfMllpEnvelope
+      );
+      this.hl7Message = this.hl7Message.substring(endOfMllpEnvelope + 2 /* Skip FS and CR */);
 
-        // Emit the received message
-        this.emit('message', hl7Message);
-        this.hl7Message = '';
-      }
+      // Emit the received message
+      this.emit('message', hl7Message);
     }
   }
 }
